@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -23,6 +23,7 @@ import type { AppView, UserProgress } from '../types/learning';
 
 interface DashboardViewProps {
   progress: UserProgress;
+  runSignal?: number;
   onContinueLesson: (lessonId: number) => void;
   onNavigate: (view: AppView) => void;
   onCompleteDailyChallenge: (challengeId: string, xpReward: number) => void;
@@ -31,6 +32,7 @@ interface DashboardViewProps {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   progress,
+  runSignal = 0,
   onContinueLesson,
   onNavigate,
   onCompleteDailyChallenge,
@@ -48,6 +50,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [challengeOutput, setChallengeOutput] = useState<string | null>(null);
   const [challengeError, setChallengeError] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
+  const lastSignalRef = useRef<number>(runSignal);
 
   const handleRunDailyChallenge = () => {
     const res = runCSharpCode(challengeCode);
@@ -63,6 +66,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       onCompleteDailyChallenge(dailyChallenge.id, dailyChallenge.xpReward);
     }
   };
+
+  const handleRunDailyRef = useRef(handleRunDailyChallenge);
+  handleRunDailyRef.current = handleRunDailyChallenge;
+
+  useEffect(() => {
+    if (runSignal > 0 && runSignal !== lastSignalRef.current) {
+      lastSignalRef.current = runSignal;
+      handleRunDailyRef.current();
+    }
+  }, [runSignal]);
 
   return (
     <div className="space-y-8">
@@ -217,6 +230,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={handleRunDailyChallenge}
+                title="Run & Verify (Ctrl+Enter)"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 transition-colors whitespace-nowrap shrink-0"
               >
                 <Play className="w-3.5 h-3.5" />

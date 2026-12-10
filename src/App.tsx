@@ -1,9 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Award, BookOpen, Code2, Home, Menu, Moon, Sun, Terminal, X, Zap } from 'lucide-react';
+import {
+  Award,
+  BookOpen,
+  Code2,
+  Home,
+  Keyboard,
+  Menu,
+  Moon,
+  Search,
+  Sun,
+  Terminal,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { getLessonById } from './data/lessons';
 import {
   ACHIEVEMENTS,
+  TOTAL_LESSONS,
   XP_DAILY_LOGIN,
   applyDailyLoginStreak,
   completeLesson,
@@ -11,6 +27,8 @@ import {
   evaluateAchievements,
   toggleLessonBookmark,
 } from './utils/progress';
+import { playSoundEffect } from './utils/soundEffects';
+import { isEditableTagName, matchGlobalShortcut } from './utils/shortcuts';
 import { Sidebar } from './components/Sidebar';
 import { DashboardView } from './components/DashboardView';
 import { LessonView } from './components/LessonView';
@@ -18,6 +36,8 @@ import { TerminalView } from './components/TerminalView';
 import { PlaygroundView } from './components/PlaygroundView';
 import { AchievementsView } from './components/AchievementsView';
 import { ViewSkeleton } from './components/ViewSkeletons';
+import { CommandPalette } from './components/CommandPalette';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import type { AppView, UserProgress } from './types/learning';
 
 const STORAGE_KEY = 'csharp_master_progress_v1';
@@ -44,6 +64,11 @@ function loadInitialProgress(): { progress: UserProgress; streakBonusNotice: str
       bookmarkedLessonIds: Array.isArray(parsed.bookmarkedLessonIds)
         ? parsed.bookmarkedLessonIds.filter((id) => typeof id === 'number' && id >= 1 && id <= 30)
         : [],
+      lessonCodeDrafts:
+        parsed.lessonCodeDrafts && typeof parsed.lessonCodeDrafts === 'object'
+          ? parsed.lessonCodeDrafts
+          : {},
+      soundEnabled: parsed.soundEnabled !== false,
       theme: parsed.theme === 'light' ? 'light' : 'dark',
     };
     const streakRes = applyDailyLoginStreak(merged);
@@ -68,9 +93,14 @@ export default function App() {
   const [activeLessonId, setActiveLessonId] = useState<number>(initialProgress.lastLessonId || 1);
   const [playgroundLessonId, setPlaygroundLessonId] = useState<number>(initialProgress.lastLessonId || 1);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [runCodeSignal, setRunCodeSignal] = useState(0);
   const [toastMessage, setToastMessage] = useState<string | null>(streakBonusNotice);
   const [isViewLoading, setIsViewLoading] = useState(false);
   const transitionTimerRef = useRef<number | null>(null);
+  const progressRef = useRef<UserProgress>(progress);
+  progressRef.current = progress;
 
   const navigateWithTransition = (
     targetView: AppView,
@@ -137,20 +167,33 @@ export default function App() {
   };
 
   const handleCompleteLesson = (lessonId: number) => {
-    setProgress((prev) => {
-      const result = completeLesson(prev, lessonId);
-      if (result.xpGained > 0) {
-        const badgeNames = result.newlyUnlocked
-          .map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title)
-          .filter(Boolean);
-        showNotice(
-          badgeNames.length > 0
-            ? `Lesson ${lessonId} completed (+${result.xpGained} XP) · Unlocked: ${badgeNames.join(', ')}`
-            : `Lesson ${lessonId} completed! +${result.xpGained} XP`
-        );
+    const prev = progressRef.current;
+    const result = completeLesson(prev, lessonId);
+    progressRef.current = result.progress;
+    setProgress(result.progress);
+
+    if (result.xpGained > 0) {
+      const badgeNames = result.newlyUnlocked
+        .map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title)
+        .filter(Boolean);
+      showNotice(
+        badgeNames.length > 0
+          ? `Lesson ${lessonId} completed (+${result.xpGained} XP) · Unlocked: ${badgeNames.join(', ')}`
+          : `Lesson ${lessonId} completed! +${result.xpGained} XP`
+      );
+      window.setTimeout(() => {
+        playSoundEffect('lessonComplete', progressRef.current.soundEnabled);
+      }, 220);
+      if (result.newlyUnlocked.length > 0) {
+        window.setTimeout(() => {
+          playSoundEffect('achievementUnlock', progressRef.current.soundEnabled);
+        }, 680);
       }
-      return result.progress;
-    });
+    }
+  };
+
+  const handleQuizCorrect = () => {
+    playSoundEffect('quizCorrect', progressRef.current.soundEnabled);
   };
 
   const handleOpenInPlayground = (lessonId: number) => {
@@ -158,62 +201,102 @@ export default function App() {
   };
 
   const handleTerminalCommandExecuted = (createdProject: boolean) => {
-    setProgress((prev) => {
-      const next: UserProgress = {
-        ...prev,
-        terminalCommandsRun: prev.terminalCommandsRun + 1,
-        terminalProjectsCreated: prev.terminalProjectsCreated + (createdProject ? 1 : 0),
-      };
-      const unlocked = evaluateAchievements(next);
-      const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
-      if (newly.length > 0) {
-        const names = newly.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title).filter(Boolean);
-        showNotice(`Badge unlocked: ${names.join(', ')}`);
-      }
-      return { ...next, unlockedAchievements: unlocked };
-    });
+    const prev = progressRef.current;
+    const next: UserProgress = {
+      ...prev,
+      terminalCommandsRun: prev.terminalCommandsRun + 1,
+      terminalProjectsCreated: prev.terminalProjectsCreated + (createdProject ? 1 : 0),
+    };
+    const unlocked = evaluateAchievements(next);
+    const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
+    const updated = { ...next, unlockedAchievements: unlocked };
+    progressRef.current = updated;
+    setProgress(updated);
+
+    if (newly.length > 0) {
+      const names = newly.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title).filter(Boolean);
+      showNotice(`Badge unlocked: ${names.join(', ')}`);
+      playSoundEffect('achievementUnlock', updated.soundEnabled);
+    }
   };
 
   const handlePlaygroundRun = () => {
-    setProgress((prev) => {
-      const next: UserProgress = {
-        ...prev,
-        playgroundRuns: prev.playgroundRuns + 1,
-      };
-      const unlocked = evaluateAchievements(next);
-      const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
-      if (newly.length > 0) {
-        const names = newly.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title).filter(Boolean);
-        showNotice(`Badge unlocked: ${names.join(', ')}`);
-      }
-      return { ...next, unlockedAchievements: unlocked };
-    });
+    const prev = progressRef.current;
+    const next: UserProgress = {
+      ...prev,
+      playgroundRuns: prev.playgroundRuns + 1,
+    };
+    const unlocked = evaluateAchievements(next);
+    const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
+    const updated = { ...next, unlockedAchievements: unlocked };
+    progressRef.current = updated;
+    setProgress(updated);
+
+    if (newly.length > 0) {
+      const names = newly.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title).filter(Boolean);
+      showNotice(`Badge unlocked: ${names.join(', ')}`);
+      playSoundEffect('achievementUnlock', updated.soundEnabled);
+    }
   };
 
   const handleCompleteDailyChallenge = (challengeId: string, xpReward: number) => {
-    setProgress((prev) => {
-      if (prev.completedDailyChallengeIds.includes(challengeId)) return prev;
-      const next: UserProgress = {
-        ...prev,
-        xp: prev.xp + xpReward,
-        completedDailyChallengeIds: [...prev.completedDailyChallengeIds, challengeId],
-      };
-      const unlocked = evaluateAchievements(next);
-      showNotice(`Daily Challenge solved! +${xpReward} XP`);
-      return { ...next, unlockedAchievements: unlocked };
-    });
+    const prev = progressRef.current;
+    if (prev.completedDailyChallengeIds.includes(challengeId)) return;
+    const next: UserProgress = {
+      ...prev,
+      xp: prev.xp + xpReward,
+      completedDailyChallengeIds: [...prev.completedDailyChallengeIds, challengeId],
+    };
+    const unlocked = evaluateAchievements(next);
+    const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
+    const updated = { ...next, unlockedAchievements: unlocked };
+    progressRef.current = updated;
+    setProgress(updated);
+
+    showNotice(`Daily Challenge solved! +${xpReward} XP`);
+    playSoundEffect('quizCorrect', updated.soundEnabled);
+    if (newly.length > 0) {
+      window.setTimeout(() => {
+        playSoundEffect('achievementUnlock', progressRef.current.soundEnabled);
+      }, 280);
+    }
   };
 
   const handleToggleBookmark = (lessonId: number) => {
-    setProgress((prev) => {
-      const res = toggleLessonBookmark(prev, lessonId);
-      showNotice(
-        res.bookmarked
-          ? `Lesson ${lessonId} saved to bookmarks`
-          : `Removed Lesson ${lessonId} from bookmarks`
-      );
-      return res.progress;
-    });
+    const prev = progressRef.current;
+    const res = toggleLessonBookmark(prev, lessonId);
+    progressRef.current = res.progress;
+    setProgress(res.progress);
+    showNotice(
+      res.bookmarked
+        ? `Lesson ${lessonId} saved to bookmarks`
+        : `Removed Lesson ${lessonId} from bookmarks`
+    );
+  };
+
+  const handleSaveLessonCode = (lessonId: number, code: string) => {
+    const prev = progressRef.current;
+    const starter = getLessonById(lessonId).codeExample;
+    const nextDrafts = { ...prev.lessonCodeDrafts };
+    if (code === starter) {
+      delete nextDrafts[lessonId];
+    } else {
+      nextDrafts[lessonId] = code;
+    }
+    const updated: UserProgress = { ...prev, lessonCodeDrafts: nextDrafts };
+    progressRef.current = updated;
+    setProgress(updated);
+  };
+
+  const toggleSound = () => {
+    const prev = progressRef.current;
+    const nextEnabled = !prev.soundEnabled;
+    const updated = { ...prev, soundEnabled: nextEnabled };
+    progressRef.current = updated;
+    setProgress(updated);
+    if (nextEnabled) {
+      playSoundEffect('quizCorrect', true);
+    }
   };
 
   const toggleTheme = () => {
@@ -222,6 +305,108 @@ export default function App() {
       theme: prev.theme === 'dark' ? 'light' : 'dark',
     }));
   };
+
+  // Keep fresh state/handlers in ref for global keydown listener
+  const shortcutStateRef = useRef({
+    activeView,
+    activeLessonId,
+    commandPaletteOpen,
+    shortcutsModalOpen,
+    mobileSidebarOpen,
+    navigateWithTransition,
+    handleSelectLesson,
+    handleToggleBookmark,
+    toggleSound,
+  });
+  shortcutStateRef.current = {
+    activeView,
+    activeLessonId,
+    commandPaletteOpen,
+    shortcutsModalOpen,
+    mobileSidebarOpen,
+    navigateWithTransition,
+    handleSelectLesson,
+    handleToggleBookmark,
+    toggleSound,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const state = shortcutStateRef.current;
+      const target = e.target as HTMLElement | null;
+      const isEditable = isEditableTagName(target?.tagName, Boolean(target?.isContentEditable));
+      const hasOpenModal = state.commandPaletteOpen || state.shortcutsModalOpen;
+
+      const action = matchGlobalShortcut(
+        {
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          altKey: e.altKey,
+          shiftKey: e.shiftKey,
+        },
+        {
+          isEditable,
+          activeView: state.activeView,
+          hasOpenModal,
+        }
+      );
+
+      if (!action) return;
+
+      switch (action.type) {
+        case 'open-search':
+          e.preventDefault();
+          setShortcutsModalOpen(false);
+          setCommandPaletteOpen((open) => !open);
+          break;
+        case 'toggle-help':
+          e.preventDefault();
+          setCommandPaletteOpen(false);
+          setShortcutsModalOpen((open) => !open);
+          break;
+        case 'close-overlay':
+          if (state.commandPaletteOpen || state.shortcutsModalOpen || state.mobileSidebarOpen) {
+            e.preventDefault();
+            setCommandPaletteOpen(false);
+            setShortcutsModalOpen(false);
+            setMobileSidebarOpen(false);
+          }
+          break;
+        case 'run-code':
+          e.preventDefault();
+          setRunCodeSignal((n) => n + 1);
+          break;
+        case 'navigate':
+          e.preventDefault();
+          state.navigateWithTransition(action.view);
+          break;
+        case 'prev-lesson':
+          if (state.activeLessonId > 1) {
+            e.preventDefault();
+            state.handleSelectLesson(state.activeLessonId - 1);
+          }
+          break;
+        case 'next-lesson':
+          if (state.activeLessonId < TOTAL_LESSONS) {
+            e.preventDefault();
+            state.handleSelectLesson(state.activeLessonId + 1);
+          }
+          break;
+        case 'toggle-bookmark':
+          e.preventDefault();
+          state.handleToggleBookmark(state.activeLessonId);
+          break;
+        case 'toggle-sound':
+          e.preventDefault();
+          state.toggleSound();
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const currentLesson = getLessonById(activeLessonId);
 
@@ -298,12 +483,48 @@ export default function App() {
               })}
             </nav>
 
-            {/* Zone 3: Primary action / Theme & XP */}
-            <div className="flex items-center gap-2.5 shrink-0">
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap">
+            {/* Zone 3: Primary action / Quick Search, Shortcuts, Sound, Theme & XP */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCommandPaletteOpen(true)}
+                aria-label="Quick search (Ctrl+K)"
+                title="Quick search (Ctrl+K)"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span className="hidden lg:inline">Search</span>
+                <kbd className="hidden sm:inline px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                  Ctrl K
+                </kbd>
+              </button>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap px-1">
                 <Zap className="w-3.5 h-3.5" />
                 {progress.xp} XP
               </span>
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(true)}
+                aria-label="Keyboard shortcuts (?)"
+                title="Keyboard shortcuts (?)"
+                className="hidden sm:inline-flex p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                <Keyboard className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleSound}
+                aria-pressed={progress.soundEnabled}
+                aria-label={progress.soundEnabled ? 'Mute sound effects' : 'Enable sound effects'}
+                title={progress.soundEnabled ? 'Sound effects on (M)' : 'Sound effects muted (M)'}
+                className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                {progress.soundEnabled ? (
+                  <Volume2 className="w-4 h-4" />
+                ) : (
+                  <VolumeX className="w-4 h-4 text-slate-400" />
+                )}
+              </button>
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -372,6 +593,7 @@ export default function App() {
                 {activeView === 'dashboard' && (
                   <DashboardView
                     progress={progress}
+                    runSignal={runCodeSignal}
                     onContinueLesson={handleSelectLesson}
                     onNavigate={(view) => navigateWithTransition(view)}
                     onCompleteDailyChallenge={handleCompleteDailyChallenge}
@@ -384,8 +606,12 @@ export default function App() {
                     lesson={currentLesson}
                     isCompleted={progress.completedLessonIds.includes(currentLesson.id)}
                     isBookmarked={progress.bookmarkedLessonIds.includes(currentLesson.id)}
+                    savedUserCode={progress.lessonCodeDrafts[currentLesson.id]}
+                    runSignal={runCodeSignal}
+                    onSaveUserCode={(code) => handleSaveLessonCode(currentLesson.id, code)}
                     onToggleBookmark={handleToggleBookmark}
                     onCompleteLesson={handleCompleteLesson}
+                    onQuizCorrect={handleQuizCorrect}
                     onSelectLesson={handleSelectLesson}
                     onOpenInPlayground={handleOpenInPlayground}
                   />
@@ -398,6 +624,9 @@ export default function App() {
                 {activeView === 'playground' && (
                   <PlaygroundView
                     initialLessonId={playgroundLessonId}
+                    savedCodeDrafts={progress.lessonCodeDrafts}
+                    runSignal={runCodeSignal}
+                    onSaveLessonCode={handleSaveLessonCode}
                     onCodeRun={handlePlaygroundRun}
                   />
                 )}
@@ -437,6 +666,22 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        progress={progress}
+        onClose={() => setCommandPaletteOpen(false)}
+        onSelectLesson={handleSelectLesson}
+        onNavigate={(view) => navigateWithTransition(view)}
+        onToggleTheme={toggleTheme}
+        onToggleSound={toggleSound}
+        onOpenShortcuts={() => setShortcutsModalOpen(true)}
+      />
+
+      <ShortcutsModal
+        isOpen={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
+      />
       </div>
     </MotionConfig>
   );

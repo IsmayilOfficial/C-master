@@ -62,6 +62,8 @@ export interface UserProgress {
   playgroundRuns: number;
   completedDailyChallengeIds: string[];
   bookmarkedLessonIds: number[];
+  lessonCodeDrafts: Record<number, string>;
+  soundEnabled: boolean;
   theme: 'dark' | 'light';
 }
 

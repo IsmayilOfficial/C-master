@@ -158,6 +158,8 @@ export function createInitialProgress(today: string = getTodayDateString()): Use
     playgroundRuns: 0,
     completedDailyChallengeIds: [],
     bookmarkedLessonIds: [],
+    lessonCodeDrafts: {},
+    soundEnabled: true,
     theme: 'dark',
   };
 }
