@@ -1,0 +1,6 @@
+{
+  "name": "C# Master - Learn C# from Zero to Hero",
+  "description": "An interactive, gamified C# and .NET learning platform with 30 structured lessons, a VS Code-style dotnet terminal simulator, and a live in-browser C# code playground.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
