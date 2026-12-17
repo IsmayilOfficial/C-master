@@ -5,6 +5,7 @@ import {
   Code2,
   Home,
   Keyboard,
+  Layers,
   Menu,
   Moon,
   Search,
@@ -25,8 +26,10 @@ import {
   completeLesson,
   createInitialProgress,
   evaluateAchievements,
+  getTodayDateString,
   toggleLessonBookmark,
 } from './utils/progress';
+import { recordDailyActivity } from './utils/activity';
 import { playSoundEffect } from './utils/soundEffects';
 import { isEditableTagName, matchGlobalShortcut } from './utils/shortcuts';
 import { Sidebar } from './components/Sidebar';
@@ -35,9 +38,11 @@ import { LessonView } from './components/LessonView';
 import { TerminalView } from './components/TerminalView';
 import { PlaygroundView } from './components/PlaygroundView';
 import { AchievementsView } from './components/AchievementsView';
+import { FlashcardsView } from './components/FlashcardsView';
 import { ViewSkeleton } from './components/ViewSkeletons';
 import { CommandPalette } from './components/CommandPalette';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import type { FlashcardReviewState } from './utils/flashcards';
 import type { AppView, UserProgress } from './types/learning';
 
 const STORAGE_KEY = 'csharp_master_progress_v1';
@@ -68,6 +73,14 @@ function loadInitialProgress(): { progress: UserProgress; streakBonusNotice: str
         parsed.lessonCodeDrafts && typeof parsed.lessonCodeDrafts === 'object'
           ? parsed.lessonCodeDrafts
           : {},
+      flashcardReviews:
+        parsed.flashcardReviews && typeof parsed.flashcardReviews === 'object'
+          ? (parsed.flashcardReviews as Record<string, FlashcardReviewState>)
+          : {},
+      dailyActivity:
+        parsed.dailyActivity && typeof parsed.dailyActivity === 'object'
+          ? parsed.dailyActivity
+          : base.dailyActivity,
       soundEnabled: parsed.soundEnabled !== false,
       theme: parsed.theme === 'light' ? 'light' : 'dark',
     };
@@ -202,10 +215,15 @@ export default function App() {
 
   const handleTerminalCommandExecuted = (createdProject: boolean) => {
     const prev = progressRef.current;
+    const today = getTodayDateString();
     const next: UserProgress = {
       ...prev,
       terminalCommandsRun: prev.terminalCommandsRun + 1,
       terminalProjectsCreated: prev.terminalProjectsCreated + (createdProject ? 1 : 0),
+      dailyActivity: recordDailyActivity(prev.dailyActivity, today, {
+        codeRuns: 1,
+        dailyLogin: true,
+      }),
     };
     const unlocked = evaluateAchievements(next);
     const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
@@ -220,11 +238,30 @@ export default function App() {
     }
   };
 
+  const handleRecordCodeRun = () => {
+    const prev = progressRef.current;
+    const today = getTodayDateString();
+    const updated: UserProgress = {
+      ...prev,
+      dailyActivity: recordDailyActivity(prev.dailyActivity, today, {
+        codeRuns: 1,
+        dailyLogin: true,
+      }),
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+  };
+
   const handlePlaygroundRun = () => {
     const prev = progressRef.current;
+    const today = getTodayDateString();
     const next: UserProgress = {
       ...prev,
       playgroundRuns: prev.playgroundRuns + 1,
+      dailyActivity: recordDailyActivity(prev.dailyActivity, today, {
+        codeRuns: 1,
+        dailyLogin: true,
+      }),
     };
     const unlocked = evaluateAchievements(next);
     const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
@@ -286,6 +323,48 @@ export default function App() {
     const updated: UserProgress = { ...prev, lessonCodeDrafts: nextDrafts };
     progressRef.current = updated;
     setProgress(updated);
+  };
+
+  const handleUpdateFlashcardReviews = (
+    nextReviews: Record<string, FlashcardReviewState>,
+    xpAwarded: number,
+    justClearedDueQueue: boolean
+  ) => {
+    const prev = progressRef.current;
+    const today = getTodayDateString();
+    const updated: UserProgress = {
+      ...prev,
+      xp: prev.xp + xpAwarded,
+      flashcardReviews: nextReviews,
+      dailyActivity: recordDailyActivity(prev.dailyActivity, today, {
+        flashcardsReviewed: 1,
+        dailyLogin: true,
+      }),
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+
+    if (justClearedDueQueue) {
+      showNotice(
+        xpAwarded > 0
+          ? `Flashcard queue cleared! +${xpAwarded} XP`
+          : 'Flashcard due queue cleared!'
+      );
+      playSoundEffect('lessonComplete', updated.soundEnabled);
+    } else if (xpAwarded > 0) {
+      playSoundEffect('quizCorrect', updated.soundEnabled);
+    }
+  };
+
+  const handleResetFlashcardReviews = () => {
+    const prev = progressRef.current;
+    const updated: UserProgress = {
+      ...prev,
+      flashcardReviews: {},
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+    showNotice('Flashcards review schedule reset');
   };
 
   const toggleSound = () => {
@@ -410,17 +489,23 @@ export default function App() {
 
   const currentLesson = getLessonById(activeLessonId);
 
-  const navItems: Array<{ id: AppView; label: string; icon: React.ReactNode }> = [
+  const navItems: Array<{
+    id: AppView;
+    label: string;
+    mobileLabel?: string;
+    icon: React.ReactNode;
+  }> = [
     { id: 'dashboard', label: 'Dashboard', icon: <Home className="w-3.5 h-3.5" /> },
     { id: 'lesson', label: 'Lessons', icon: <BookOpen className="w-3.5 h-3.5" /> },
     { id: 'terminal', label: 'Terminal', icon: <Terminal className="w-3.5 h-3.5" /> },
     { id: 'playground', label: 'Playground', icon: <Code2 className="w-3.5 h-3.5" /> },
+    { id: 'flashcards', label: 'Flashcards', mobileLabel: 'Cards', icon: <Layers className="w-3.5 h-3.5" /> },
     { id: 'achievements', label: 'Badges', icon: <Award className="w-3.5 h-3.5" /> },
   ];
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#0B1020] dark:text-slate-100">
+      <div className="min-h-screen flex flex-col overflow-x-clip bg-slate-50 text-slate-900 dark:bg-[#0B1020] dark:text-slate-100">
         {/* Top Navigation Bar (3-Zone Contract) */}
         <header className="sticky top-0 z-40 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0F1629]/95 backdrop-blur-sm">
           <div className="h-14 md:h-15 px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
@@ -455,7 +540,7 @@ export default function App() {
             </div>
 
             {/* Zone 2: Primary navigation links (desktop) */}
-            <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-5">
+            <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-3 lg:gap-5">
               {navItems.map((item) => {
                 const isActive = activeView === item.id;
                 return (
@@ -539,7 +624,7 @@ export default function App() {
           {/* Mobile compact sub-nav row */}
           <nav
             aria-label="Mobile navigation"
-            className="md:hidden flex items-center justify-between gap-1 px-2 py-1.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1629]"
+            className="md:hidden flex items-center justify-between gap-1 px-2 py-1.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1629] overflow-x-auto"
           >
             {navItems.map((item) => {
               const isActive = activeView === item.id;
@@ -548,13 +633,13 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => navigateWithTransition(item.id)}
-                  className={`flex-1 inline-flex items-center justify-center px-1.5 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors ${
+                  className={`flex-1 inline-flex items-center justify-center px-1.5 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                     isActive
                       ? 'bg-indigo-600 text-white'
                       : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  <span>{item.label}</span>
+                  <span>{item.mobileLabel ?? item.label}</span>
                 </button>
               );
             })}
@@ -598,6 +683,7 @@ export default function App() {
                     onNavigate={(view) => navigateWithTransition(view)}
                     onCompleteDailyChallenge={handleCompleteDailyChallenge}
                     onToggleBookmark={handleToggleBookmark}
+                    onCodeRun={handleRecordCodeRun}
                   />
                 )}
 
@@ -612,6 +698,7 @@ export default function App() {
                     onToggleBookmark={handleToggleBookmark}
                     onCompleteLesson={handleCompleteLesson}
                     onQuizCorrect={handleQuizCorrect}
+                    onCodeRun={handleRecordCodeRun}
                     onSelectLesson={handleSelectLesson}
                     onOpenInPlayground={handleOpenInPlayground}
                   />
@@ -633,6 +720,15 @@ export default function App() {
 
                 {activeView === 'achievements' && (
                   <AchievementsView progress={progress} />
+                )}
+
+                {activeView === 'flashcards' && (
+                  <FlashcardsView
+                    reviews={progress.flashcardReviews}
+                    onUpdateReviews={handleUpdateFlashcardReviews}
+                    onResetReviews={handleResetFlashcardReviews}
+                    onOpenLesson={handleSelectLesson}
+                  />
                 )}
               </motion.div>
             )}

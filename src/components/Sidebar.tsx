@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MODULES } from '../data/lessons';
 import { TOTAL_LESSONS, getSkillLevel } from '../utils/progress';
+import { motion } from 'motion/react';
 import type { UserProgress } from '../types/learning';
 
 interface SidebarProps {
@@ -236,19 +237,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
 
                 {isExpanded && (
-                  <ul className="space-y-0.5 pl-1">
-                    {mod.lessons.map((lesson) => {
+                  <ul key={`${mod.id}-${filterMode}`} className="space-y-0.5 px-1">
+                    {mod.lessons.map((lesson, lessonIdx) => {
                       const isDone = completedSet.has(lesson.id);
                       const isSaved = bookmarkedSet.has(lesson.id);
                       const isActive = lesson.id === activeLessonId;
                       return (
-                        <li key={lesson.id} className="group flex items-center gap-1">
+                        <motion.li
+                          key={lesson.id}
+                          initial={{ opacity: 0, x: -6, scale: 0.985 }}
+                          animate={{ opacity: 1, x: 0, scale: 1 }}
+                          whileHover={{ scale: 1.015 }}
+                          whileTap={{ scale: 0.99 }}
+                          transition={{
+                            duration: 0.16,
+                            delay: Math.min(lessonIdx * 0.03, 0.15),
+                            ease: [0.16, 1, 0.3, 1],
+                            scale: { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
+                          }}
+                          className="group flex items-center gap-1 origin-center"
+                        >
                           <button
                             type="button"
                             onClick={() => handleLessonClick(lesson.id)}
                             className={`flex-1 min-w-0 flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left text-xs transition-colors ${
                               isActive
-                                ? 'bg-indigo-600 text-white font-medium'
+                                ? 'bg-indigo-600 text-white font-medium shadow-xs'
                                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-slate-100'
                             }`}
                           >
@@ -286,7 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           >
                             <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
                           </button>
-                        </li>
+                        </motion.li>
                       );
                     })}
                   </ul>

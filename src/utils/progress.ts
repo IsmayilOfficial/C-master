@@ -1,4 +1,5 @@
 import type { Achievement, DailyChallenge, SkillLevel, UserProgress } from '../types/learning';
+import { recordDailyActivity } from './activity';
 
 export const XP_PER_LESSON = 50;
 export const XP_DAILY_LOGIN = 10;
@@ -159,6 +160,15 @@ export function createInitialProgress(today: string = getTodayDateString()): Use
     completedDailyChallengeIds: [],
     bookmarkedLessonIds: [],
     lessonCodeDrafts: {},
+    flashcardReviews: {},
+    dailyActivity: {
+      [today]: {
+        codeRuns: 0,
+        lessonsCompleted: 0,
+        flashcardsReviewed: 0,
+        dailyLogin: true,
+      },
+    },
     soundEnabled: true,
     theme: 'dark',
   };
@@ -169,8 +179,18 @@ export function applyDailyLoginStreak(
   now: Date = new Date()
 ): { progress: UserProgress; bonusAwarded: boolean } {
   const today = getTodayDateString(now);
+  const existingToday = progress.dailyActivity[today];
   if (progress.lastLoginDate === today) {
-    return { progress, bonusAwarded: false };
+    if (existingToday?.dailyLogin) {
+      return { progress, bonusAwarded: false };
+    }
+    return {
+      progress: {
+        ...progress,
+        dailyActivity: recordDailyActivity(progress.dailyActivity, today, { dailyLogin: true }),
+      },
+      bonusAwarded: false,
+    };
   }
   const yesterday = getYesterdayDateString(now);
   const nextStreak = progress.lastLoginDate === yesterday ? progress.streakDays + 1 : 1;
@@ -181,6 +201,7 @@ export function applyDailyLoginStreak(
       streakDays: nextStreak,
       lastLoginDate: today,
       dailyLoginClaimedToday: true,
+      dailyActivity: recordDailyActivity(progress.dailyActivity, today, { dailyLogin: true }),
     },
     bonusAwarded: true,
   };
@@ -230,12 +251,19 @@ export function completeLesson(
 
   const xpGained = alreadyCompleted ? 0 : XP_PER_LESSON;
   const nextLessonId = lessonId < TOTAL_LESSONS ? lessonId + 1 : lessonId;
+  const today = getTodayDateString();
 
   const updated: UserProgress = {
     ...progress,
     xp: progress.xp + xpGained,
     completedLessonIds,
     lastLessonId: nextLessonId,
+    dailyActivity: alreadyCompleted
+      ? progress.dailyActivity
+      : recordDailyActivity(progress.dailyActivity, today, {
+          lessonsCompleted: 1,
+          dailyLogin: true,
+        }),
   };
 
   const nextUnlocked = evaluateAchievements(updated);

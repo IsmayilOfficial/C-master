@@ -7,6 +7,7 @@ import {
   CornerDownLeft,
   Home,
   Keyboard,
+  Layers,
   Moon,
   Search,
   Sun,
@@ -108,6 +109,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         subtitle: `${progress.unlockedAchievements.length} unlocked`,
         icon: <Award className="w-4 h-4 text-indigo-500" />,
         onSelect: () => onNavigate('achievements'),
+      },
+      {
+        id: 'nav-flashcards',
+        group: 'Navigation',
+        title: 'Open Flashcards Study Mode',
+        subtitle: 'Spaced repetition for C# keywords, LINQ & OOP',
+        icon: <Layers className="w-4 h-4 text-indigo-500" />,
+        onSelect: () => onNavigate('flashcards'),
       },
     ];
 

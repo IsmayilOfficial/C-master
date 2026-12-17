@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { MODULES, getLessonById } from '../data/lessons';
+import { motion } from 'motion/react';
 import { runCSharpCode } from '../utils/csharpRunner';
 import {
   ACHIEVEMENTS,
@@ -19,6 +20,7 @@ import {
   getDailyChallengeForDate,
   getSkillLevel,
 } from '../utils/progress';
+import { ActivityHeatmap } from './ActivityHeatmap';
 import type { AppView, UserProgress } from '../types/learning';
 
 interface DashboardViewProps {
@@ -28,6 +30,7 @@ interface DashboardViewProps {
   onNavigate: (view: AppView) => void;
   onCompleteDailyChallenge: (challengeId: string, xpReward: number) => void;
   onToggleBookmark: (lessonId: number) => void;
+  onCodeRun?: () => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -37,6 +40,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onCompleteDailyChallenge,
   onToggleBookmark,
+  onCodeRun,
 }) => {
   const levelInfo = getSkillLevel(progress.xp);
   const nextLesson = getLessonById(progress.lastLessonId);
@@ -54,6 +58,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const handleRunDailyChallenge = () => {
     const res = runCSharpCode(challengeCode);
+    onCodeRun?.();
     if (!res.success) {
       setChallengeError(res.error || 'Compilation error');
       setChallengeOutput(null);
@@ -193,6 +198,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
       </section>
+
+      {/* 30-Day Activity Heatmap */}
+      <ActivityHeatmap
+        dailyActivity={progress.dailyActivity}
+        streakDays={progress.streakDays}
+      />
 
       {/* Daily Challenge & Badges Split */}
       <section className="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -344,10 +355,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {bookmarkedLessons.map((lesson) => (
-              <div
+            {bookmarkedLessons.map((lesson, idx) => (
+              <motion.div
                 key={lesson.id}
-                className="rounded-xl border border-amber-500/30 bg-white dark:bg-[#131A2E] p-4 flex flex-col justify-between space-y-3"
+                initial={{ opacity: 0, y: 10, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                whileHover={{ scale: 1.018, y: -2 }}
+                whileTap={{ scale: 0.995 }}
+                transition={{
+                  duration: 0.18,
+                  delay: Math.min(idx * 0.04, 0.2),
+                  ease: [0.16, 1, 0.3, 1],
+                  scale: { duration: 0.15, ease: [0.16, 1, 0.3, 1] },
+                  y: { duration: 0.15, ease: [0.16, 1, 0.3, 1] },
+                }}
+                className="rounded-xl border border-amber-500/30 hover:border-amber-400/70 bg-white dark:bg-[#131A2E] p-4 flex flex-col justify-between space-y-3 transition-colors"
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -377,7 +399,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 >
                   Review Lesson {lesson.id}
                 </button>
-              </div>
+              </motion.div>
             ))}
           </div>
         )}
@@ -395,16 +417,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {MODULES.map((mod) => {
+          {MODULES.map((mod, idx) => {
             const doneInMod = mod.lessons.filter((l) => completedSet.has(l.id)).length;
             const modPct = Math.round((doneInMod / mod.lessons.length) * 100);
             const firstIncomplete =
               mod.lessons.find((l) => !completedSet.has(l.id)) ?? mod.lessons[0];
 
             return (
-              <div
+              <motion.div
                 key={mod.id}
-                className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131A2E] p-5 flex flex-col justify-between space-y-4"
+                initial={{ opacity: 0, y: 12, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                whileHover={{ scale: 1.018, y: -2 }}
+                whileTap={{ scale: 0.995 }}
+                transition={{
+                  duration: 0.19,
+                  delay: 0.05 + idx * 0.04,
+                  ease: [0.16, 1, 0.3, 1],
+                  scale: { duration: 0.15, ease: [0.16, 1, 0.3, 1] },
+                  y: { duration: 0.15, ease: [0.16, 1, 0.3, 1] },
+                }}
+                className="rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400/70 dark:hover:border-indigo-500/50 bg-white dark:bg-[#131A2E] p-5 flex flex-col justify-between space-y-4 transition-colors"
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -438,7 +471,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       : `Start Lesson ${firstIncomplete.id}: ${firstIncomplete.title}`}
                   </button>
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </div>

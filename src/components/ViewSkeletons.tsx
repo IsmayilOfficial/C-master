@@ -161,12 +161,37 @@ export const AchievementsSkeleton: React.FC = () => (
   </div>
 );
 
+export const FlashcardsSkeleton: React.FC = () => (
+  <div role="status" aria-label="Loading flashcards view" className="space-y-8">
+    <div className="space-y-2">
+      <Bone className="h-3.5 w-60" />
+      <Bone className="h-8 w-64" />
+      <Bone className="h-4 w-96 max-w-full" />
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {[0, 1, 2, 3].map((idx) => (
+        <div
+          key={idx}
+          className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131A2E] p-5 space-y-3"
+        >
+          <Bone className="h-3.5 w-24" />
+          <Bone className="h-7 w-16" />
+          <Bone className="h-3 w-32" />
+        </div>
+      ))}
+    </div>
+    <Bone className="h-72 max-w-4xl rounded-2xl" />
+  </div>
+);
+
 export const ViewSkeleton: React.FC<{ view: AppView }> = ({ view }) => {
   switch (view) {
     case 'dashboard':
       return <DashboardSkeleton />;
     case 'lesson':
       return <LessonSkeleton />;
+    case 'flashcards':
+      return <FlashcardsSkeleton />;
     case 'terminal':
       return <TerminalSkeleton />;
     case 'playground':

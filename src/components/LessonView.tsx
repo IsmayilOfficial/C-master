@@ -19,6 +19,7 @@ import {
 import { motion } from 'motion/react';
 import { CodeBlock } from './CodeBlock';
 import { CodeDiffViewer } from './CodeDiffViewer';
+import { ConfettiCanvas } from './ConfettiCanvas';
 import { LessonAiAssistant } from './LessonAiAssistant';
 import { SnippetPickerModal } from './SnippetPickerModal';
 import { computeLineDiff } from '../utils/codeDiff';
@@ -37,6 +38,7 @@ interface LessonViewProps {
   onToggleBookmark: (lessonId: number) => void;
   onCompleteLesson: (lessonId: number) => void;
   onQuizCorrect?: () => void;
+  onCodeRun?: () => void;
   onSelectLesson: (lessonId: number) => void;
   onOpenInPlayground: (lessonId: number) => void;
 }
@@ -51,6 +53,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
   onToggleBookmark,
   onCompleteLesson,
   onQuizCorrect,
+  onCodeRun,
   onSelectLesson,
   onOpenInPlayground,
 }) => {
@@ -63,6 +66,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
   const [aiDebugSignal, setAiDebugSignal] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [quizSubmitted, setQuizSubmitted] = useState(false);
+  const [confettiBurstKey, setConfettiBurstKey] = useState(0);
   const lastSignalRef = useRef<number>(runSignal);
   const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const selectionRef = useRef<{ start: number; end: number }>({
@@ -82,6 +86,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
     selectionRef.current = { start: nextCode.length, end: nextCode.length };
     setSelectedAnswers({});
     setQuizSubmitted(false);
+    setConfettiBurstKey(0);
   }, [lesson.id, lesson.codeExample]);
 
   // Sync if user edited this lesson in full-screen Playground
@@ -170,6 +175,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
   const handleTryIt = () => {
     setIsRunningTry(true);
     const result = runCSharpCode(editableCode);
+    onCodeRun?.();
     window.setTimeout(() => {
       if (result.success) {
         setTryHasError(false);
@@ -208,6 +214,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
   const handleSubmitQuiz = () => {
     setQuizSubmitted(true);
     if (allCorrect) {
+      setConfettiBurstKey((k) => k + 1);
       onQuizCorrect?.();
       onCompleteLesson(lesson.id);
     }
@@ -662,6 +669,7 @@ export const LessonView: React.FC<LessonViewProps> = ({
         onClose={() => setSnippetPickerOpen(false)}
         onSelectItem={handleInsertSnippetItem}
       />
+      <ConfettiCanvas burstKey={confettiBurstKey} />
     </div>
   );
 };

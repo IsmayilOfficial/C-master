@@ -21,7 +21,7 @@ export const KEYBOARD_SHORTCUTS: ShortcutKeyInfo[] = [
   { keys: ['Ctrl / ⌘', 'K'], label: 'Open quick search & command palette', scope: 'Global' },
   { keys: ['?'], label: 'Show or hide keyboard shortcuts', scope: 'Global' },
   { keys: ['Esc'], label: 'Close open palette or modal', scope: 'Global' },
-  { keys: ['1', '–', '5'], label: 'Switch between Dashboard, Lessons, Terminal, Playground, Badges', scope: 'Global' },
+  { keys: ['1', '–', '6'], label: 'Switch between Dashboard, Lessons, Terminal, Playground, Badges, Flashcards', scope: 'Global' },
   { keys: ['M'], label: 'Mute or unmute sound effects', scope: 'Global' },
   { keys: ['Ctrl / ⌘', 'Enter'], label: 'Run Playground code, Lesson "Try it", or Daily Challenge', scope: 'Code Execution' },
   { keys: ['['], label: 'Go to previous lesson', scope: 'Lesson View' },
@@ -96,6 +96,7 @@ export function matchGlobalShortcut(
     '3': 'terminal',
     '4': 'playground',
     '5': 'achievements',
+    '6': 'flashcards',
   };
   if (e.key in viewMap) {
     return { type: 'navigate', view: viewMap[e.key] };

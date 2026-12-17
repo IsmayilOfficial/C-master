@@ -30,6 +30,27 @@ import {
   parseAiTutorResponse,
   validateAiTutorPayload,
 } from './aiAssistant';
+import {
+  CONFETTI_COLORS,
+  createConfettiBurst,
+  shouldPlayConfetti,
+  stepConfettiParticles,
+} from './confetti';
+import { FLASHCARDS } from '../data/flashcards';
+import {
+  buildStudyQueue,
+  getDeckStats,
+  isCardMastered,
+  previewNextIntervals,
+  scheduleFlashcardReview,
+} from './flashcards';
+import {
+  buildMonthlyHeatmap,
+  getActivityScore,
+  getActivitySummary,
+  getHeatmapLevel,
+  recordDailyActivity,
+} from './activity';
 
 test('curriculum has exactly 6 modules and 30 complete lessons with 3 quiz questions each', () => {
   assert.equal(MODULES.length, 6);
@@ -355,4 +376,133 @@ test('aiAssistant validates payloads, builds lesson/error prompts, and parses st
   assert.equal(parsed.summary, 'Missing semicolon at the end of line 1.');
   assert.equal(parsed.issuesOrTips.length, 1);
   assert.equal(parsed.suggestedCode, 'Console.WriteLine("Hello");');
+});
+
+test('confetti burst spawns themed particles, advances physics, fades out, and respects reduced motion', () => {
+  assert.equal(shouldPlayConfetti(false), true);
+  assert.equal(shouldPlayConfetti(true), false);
+
+  const particles = createConfettiBurst(1440, 900, {
+    count: 48,
+    rng: () => 0.5,
+  });
+  assert.equal(particles.length, 48);
+  for (const p of particles) {
+    assert.ok(CONFETTI_COLORS.includes(p.color as (typeof CONFETTI_COLORS)[number]));
+    assert.ok(p.vy < 0, 'Initial confetti velocity should launch upward');
+    assert.equal(p.opacity, 1);
+  }
+
+  const startY = particles[0].y;
+  const early = stepConfettiParticles(particles, 16, 120, 2400);
+  assert.equal(early.activeCount, 48);
+  assert.ok(particles[0].y < startY, 'Particles should rise early in burst');
+  assert.equal(particles[0].opacity, 1);
+
+  const late = stepConfettiParticles(particles, 16, 2390, 2400);
+  assert.ok(late.activeCount <= 48);
+  assert.ok(particles[0].opacity < 0.1, 'Particles should fade out near end of duration');
+
+  const done = stepConfettiParticles(particles, 16, 2400, 2400);
+  assert.equal(done.activeCount, 0);
+});
+
+test('flashcards deck covers keywords, LINQ, and OOP with SM-2 spaced repetition scheduling', () => {
+  assert.equal(FLASHCARDS.length, 24);
+  assert.equal(FLASHCARDS.filter((c) => c.category === 'keywords').length, 8);
+  assert.equal(FLASHCARDS.filter((c) => c.category === 'linq').length, 8);
+  assert.equal(FLASHCARDS.filter((c) => c.category === 'oop').length, 8);
+
+  const ids = new Set<string>();
+  for (const card of FLASHCARDS) {
+    assert.ok(!ids.has(card.id), `Duplicate flashcard id: ${card.id}`);
+    ids.add(card.id);
+    assert.ok(card.term.length > 0 && card.prompt.length > 0 && card.answer.length > 0);
+    assert.ok(card.codeSnippet.length > 0);
+    assert.ok(card.relatedLessonId >= 1 && card.relatedLessonId <= 30);
+  }
+
+  const today = '2026-12-17';
+  const previews = previewNextIntervals(undefined, 'kw-var', today);
+  assert.equal(previews.again, 'Today');
+  assert.equal(previews.hard, '1 day');
+  assert.equal(previews.good, '1 day');
+  assert.equal(previews.easy, '4 days');
+
+  // "Good" review twice reaches mastered state (repetitions >= 2, intervalDays === 6)
+  const good1 = scheduleFlashcardReview(undefined, 'kw-var', 'good', today);
+  assert.equal(good1.reQueueInSession, false);
+  assert.equal(good1.xpAwarded, 5);
+  assert.equal(good1.nextState.intervalDays, 1);
+  assert.equal(good1.nextState.dueDate, '2026-12-18');
+  assert.equal(isCardMastered(good1.nextState), false);
+
+  const good2 = scheduleFlashcardReview(good1.nextState, 'kw-var', 'good', '2026-12-18');
+  assert.equal(good2.nextState.intervalDays, 6);
+  assert.equal(good2.nextState.dueDate, '2026-12-24');
+  assert.equal(isCardMastered(good2.nextState), true);
+
+  // "Again" resets interval, re-queues in session, lowers ease, and awards 0 XP
+  const again = scheduleFlashcardReview(good2.nextState, 'kw-var', 'again', '2026-12-24');
+  assert.equal(again.reQueueInSession, true);
+  assert.equal(again.xpAwarded, 0);
+  assert.equal(again.nextState.intervalDays, 0);
+  assert.equal(again.nextState.repetitions, 0);
+  assert.equal(again.nextState.dueDate, '2026-12-24');
+  assert.ok(again.nextState.easeFactor < good2.nextState.easeFactor);
+
+  // "Easy" progresses 4d -> 8d and achieves mastery
+  const easy1 = scheduleFlashcardReview(undefined, 'linq-where', 'easy', today);
+  assert.equal(easy1.nextState.intervalDays, 4);
+  const easy2 = scheduleFlashcardReview(easy1.nextState, 'linq-where', 'easy', '2026-12-21');
+  assert.equal(easy2.nextState.intervalDays, 8);
+  assert.equal(isCardMastered(easy2.nextState), true);
+
+  const reviewMap = {
+    'kw-var': again.nextState,
+    'linq-where': easy2.nextState,
+  };
+  const statsOnResetDay = getDeckStats(FLASHCARDS, reviewMap, '2026-12-24');
+  assert.equal(statsOnResetDay.total, 24);
+  assert.equal(statsOnResetDay.masteredCount, 1);
+  assert.equal(statsOnResetDay.dueCount, 23); // linq-where due 2026-12-29 is not due on 2026-12-24
+
+  const linqQueue = buildStudyQueue(FLASHCARDS, reviewMap, 'linq', 'due', '2026-12-24');
+  assert.equal(linqQueue.length, 7); // linq-where deferred until 2026-12-29
+
+  const allQueue = buildStudyQueue(FLASHCARDS, reviewMap, 'all', 'due', '2026-12-24');
+  assert.equal(allQueue[0].id, 'kw-var'); // 'again' card is prioritized first
+});
+
+test('dailyActivity tracks code runs and builds an aligned 30-day calendar heatmap', () => {
+  let activity = recordDailyActivity({}, '2026-12-17', { dailyLogin: true });
+  activity = recordDailyActivity(activity, '2026-12-17', { codeRuns: 4, lessonsCompleted: 1 });
+  activity = recordDailyActivity(activity, '2026-12-10', { codeRuns: 2, flashcardsReviewed: 3 });
+
+  const todayEntry = activity['2026-12-17'];
+  assert.equal(todayEntry.codeRuns, 4);
+  assert.equal(todayEntry.lessonsCompleted, 1);
+  assert.equal(todayEntry.dailyLogin, true);
+  assert.equal(getActivityScore(todayEntry), 8); // 4 + 1*3 + 0 + 1
+  assert.equal(getHeatmapLevel(0), 0);
+  assert.equal(getHeatmapLevel(1), 1);
+  assert.equal(getHeatmapLevel(4), 2);
+  assert.equal(getHeatmapLevel(8), 3);
+  assert.equal(getHeatmapLevel(12), 4);
+
+  const heatmap = buildMonthlyHeatmap(activity, new Date(2026, 11, 17), 30);
+  assert.equal(heatmap.todayStr, '2026-12-17');
+  assert.equal(heatmap.startDateStr, '2026-11-18');
+  assert.equal(heatmap.inRangeDays.length, 30);
+  for (const week of heatmap.weeks) {
+    assert.equal(week.length, 7);
+  }
+
+  const summary = getActivitySummary(heatmap.inRangeDays);
+  assert.equal(summary.windowDays, 30);
+  assert.equal(summary.activeDays, 2);
+  assert.equal(summary.totalCodeRuns, 6);
+  assert.equal(summary.totalLessonsCompleted, 1);
+  assert.equal(summary.totalFlashcardsReviewed, 3);
+  assert.equal(summary.peakDayDate, '2026-12-17');
 });

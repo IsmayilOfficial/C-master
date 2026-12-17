@@ -1,4 +1,6 @@
-export type AppView = 'dashboard' | 'lesson' | 'terminal' | 'playground' | 'achievements';
+import type { FlashcardReviewState } from '../utils/flashcards';
+
+export type AppView = 'dashboard' | 'lesson' | 'terminal' | 'playground' | 'achievements' | 'flashcards';
 
 export type SkillLevel = 'Beginner' | 'Junior' | 'Middle';
 
@@ -49,6 +51,13 @@ export interface Achievement {
   targetLabel: string;
 }
 
+export interface DailyActivityEntry {
+  codeRuns: number;
+  lessonsCompleted: number;
+  flashcardsReviewed: number;
+  dailyLogin: boolean;
+}
+
 export interface UserProgress {
   xp: number;
   completedLessonIds: number[];
@@ -63,6 +72,8 @@ export interface UserProgress {
   completedDailyChallengeIds: string[];
   bookmarkedLessonIds: number[];
   lessonCodeDrafts: Record<number, string>;
+  flashcardReviews: Record<string, FlashcardReviewState>;
+  dailyActivity: Record<string, DailyActivityEntry>;
   soundEnabled: boolean;
   theme: 'dark' | 'light';
 }
