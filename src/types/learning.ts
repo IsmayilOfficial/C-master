@@ -12,6 +12,13 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+export interface TestCase {
+  id: string;
+  description: string;
+  expectedSubstring?: string;
+  mustNotContain?: string;
+}
+
 export interface Lesson {
   id: number;
   moduleId: number;
@@ -23,6 +30,7 @@ export interface Lesson {
   keyTakeaway: string;
   codeExample: string;
   expectedOutput: string;
+  testCases?: TestCase[];
   quiz: [QuizQuestion, QuizQuestion, QuizQuestion];
 }
 

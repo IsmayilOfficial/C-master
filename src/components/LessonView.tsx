@@ -60,6 +60,10 @@ export const LessonView: React.FC<LessonViewProps> = ({
   const [tryOutput, setTryOutput] = useState<string | null>(null);
   const [tryHasError, setTryHasError] = useState(false);
   const [isRunningTry, setIsRunningTry] = useState(false);
+  const [testResults, setTestResults] = useState<
+    Array<{ id: string; description: string; passed: boolean; message: string }> | null
+  >(null);
+  const [isRunningTests, setIsRunningTests] = useState(false);
   const [codeTab, setCodeTab] = useState<'highlight' | 'edit' | 'diff'>('highlight');
   const [editableCode, setEditableCode] = useState<string>(savedUserCode ?? lesson.codeExample);
   const [snippetPickerOpen, setSnippetPickerOpen] = useState(false);
@@ -80,6 +84,8 @@ export const LessonView: React.FC<LessonViewProps> = ({
     setTryOutput(null);
     setTryHasError(false);
     setIsRunningTry(false);
+    setTestResults(null);
+    setIsRunningTests(false);
     setCodeTab('highlight');
     setEditableCode(nextCode);
     setAiDebugSignal(0);
@@ -186,6 +192,70 @@ export const LessonView: React.FC<LessonViewProps> = ({
       }
       setIsRunningTry(false);
     }, 110);
+  };
+
+  const handleRunTests = () => {
+    setIsRunningTests(true);
+    const result = runCSharpCode(editableCode);
+    onCodeRun?.();
+
+    window.setTimeout(() => {
+      const results: Array<{ id: string; description: string; passed: boolean; message: string }> = [];
+
+      // Test 1: Compilation Success
+      results.push({
+        id: 't-compile',
+        description: 'C# Code Compilation & Syntax Check',
+        passed: result.success,
+        message: result.success ? 'Compiled successfully with zero errors.' : `Compilation failed: ${result.error}`,
+      });
+
+      // Test 2: Expected Output Match
+      const cleanOutput = (result.output || '').trim();
+      const expectedClean = (lesson.expectedOutput || '').trim();
+      const outputMatches = cleanOutput.includes(expectedClean) || expectedClean.includes(cleanOutput);
+      results.push({
+        id: 't-output',
+        description: 'Expected Console Output Verification',
+        passed: result.success && outputMatches,
+        message: result.success
+          ? outputMatches
+            ? `Output correctly matched expected result ("${cleanOutput}")`
+            : `Expected output to contain "${expectedClean}", but got "${cleanOutput}"`
+          : 'Skipped due to compilation error.',
+      });
+
+      // Test 3: Custom or fallback test cases
+      if (lesson.testCases && lesson.testCases.length > 0) {
+        for (const tc of lesson.testCases) {
+          const passSub = tc.expectedSubstring ? cleanOutput.includes(tc.expectedSubstring) || editableCode.includes(tc.expectedSubstring) : true;
+          results.push({
+            id: tc.id,
+            description: tc.description,
+            passed: result.success && passSub,
+            message: result.success && passSub ? 'Assertion passed successfully.' : 'Assertion failed: expected pattern not met.',
+          });
+        }
+      } else {
+        results.push({
+          id: 't-runtime',
+          description: 'Runtime Execution & Safety Check',
+          passed: result.success,
+          message: result.success ? 'Executed safely without runtime exceptions.' : 'Runtime error encountered.',
+        });
+      }
+
+      setTestResults(results);
+      setTryHasError(!result.success);
+      setTryOutput(result.success ? result.output : `Error: ${result.error}`);
+      setIsRunningTests(false);
+
+      const allTestsPassed = results.every((r) => r.passed);
+      if (allTestsPassed) {
+        setConfettiBurstKey((k) => k + 1);
+        onCompleteLesson(lesson.id);
+      }
+    }, 150);
   };
 
   const handleTryItRef = useRef(handleTryIt);
@@ -377,6 +447,15 @@ export const LessonView: React.FC<LessonViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={handleRunTests}
+              title="Run automated test assertions against expected output"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 transition-colors whitespace-nowrap shrink-0 shadow-xs"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Run &amp; Verify Tests</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onOpenInPlayground(lesson.id)}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
@@ -503,6 +582,73 @@ export const LessonView: React.FC<LessonViewProps> = ({
               </pre>
             </motion.div>
           )
+        )}
+
+        {testResults !== null && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131A2E] p-5 space-y-4 shadow-sm mt-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckCircle2
+                  className={`w-5 h-5 ${
+                    testResults.every((r) => r.passed) ? 'text-emerald-500' : 'text-amber-500'
+                  }`}
+                />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Automated Test Assertions Suite
+                </h3>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                  testResults.every((r) => r.passed)
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30'
+                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/30'
+                }`}
+              >
+                {testResults.filter((r) => r.passed).length} / {testResults.length} Tests Passed
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {testResults.map((t) => (
+                <div
+                  key={t.id}
+                  className={`p-3 rounded-xl border flex items-start gap-3 text-xs sm:text-sm ${
+                    t.passed
+                      ? 'border-emerald-500/30 bg-emerald-500/5 text-slate-800 dark:text-slate-200'
+                      : 'border-rose-500/30 bg-rose-500/5 text-slate-800 dark:text-slate-200'
+                  }`}
+                >
+                  {t.passed ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-1 flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">{t.description}</span>
+                      <span
+                        className={`text-[10px] font-mono px-2 py-0.5 rounded ${
+                          t.passed
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                            : 'bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                        }`}
+                      >
+                        {t.passed ? 'PASS' : 'FAIL'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400 font-mono">
+                      {t.message}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
         )}
       </section>
 
