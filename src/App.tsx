@@ -38,6 +38,7 @@ import { LessonView } from './components/LessonView';
 import { TerminalView } from './components/TerminalView';
 import { PlaygroundView } from './components/PlaygroundView';
 import { AchievementsView } from './components/AchievementsView';
+import { SpeedRunView } from './components/SpeedRunView';
 import { FlashcardsView } from './components/FlashcardsView';
 import { ViewSkeleton } from './components/ViewSkeletons';
 import { CommandPalette } from './components/CommandPalette';
@@ -309,6 +310,44 @@ export default function App() {
         ? `Lesson ${lessonId} saved to bookmarks`
         : `Removed Lesson ${lessonId} from bookmarks`
     );
+  };
+
+  const handleUpdateProfile = (equippedTitle: string, equippedAvatar: string) => {
+    const prev = progressRef.current;
+    const updated: UserProgress = {
+      ...prev,
+      equippedTitle,
+      equippedAvatar,
+    };
+    progressRef.current = updated;
+    setProgress(updated);
+    showNotice('Coder profile updated!');
+  };
+
+  const handleUpdateSpeedRunBestScore = (score: number, xpEarned: number) => {
+    const prev = progressRef.current;
+    const best = Math.max(prev.speedRunBestScore || 0, score);
+    const next: UserProgress = {
+      ...prev,
+      xp: prev.xp + xpEarned,
+      speedRunBestScore: best,
+    };
+    const unlocked = evaluateAchievements(next);
+    const newly = unlocked.filter((id) => !prev.unlockedAchievements.includes(id));
+    const updated = { ...next, unlockedAchievements: unlocked };
+    progressRef.current = updated;
+    setProgress(updated);
+
+    if (xpEarned > 0) {
+      showNotice(`Speed-Run finished! Score: ${score} · +${xpEarned} XP`);
+    }
+    if (newly.length > 0) {
+      const names = newly.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.title).filter(Boolean);
+      window.setTimeout(() => {
+        showNotice(`Badge unlocked: ${names.join(', ')}`);
+        playSoundEffect('achievementUnlock', updated.soundEnabled);
+      }, 350);
+    }
   };
 
   const handleSaveLessonCode = (lessonId: number, code: string) => {
@@ -719,7 +758,20 @@ export default function App() {
                 )}
 
                 {activeView === 'achievements' && (
-                  <AchievementsView progress={progress} />
+                  <AchievementsView
+                    progress={progress}
+                    onUpdateProfile={handleUpdateProfile}
+                    onOpenSpeedRun={() => navigateWithTransition('speedrun')}
+                  />
+                )}
+
+                {activeView === 'speedrun' && (
+                  <SpeedRunView
+                    bestScore={progress.speedRunBestScore || 0}
+                    soundEnabled={progress.soundEnabled}
+                    onUpdateBestScore={handleUpdateSpeedRunBestScore}
+                    onOpenLesson={handleSelectLesson}
+                  />
                 )}
 
                 {activeView === 'flashcards' && (

@@ -169,6 +169,9 @@ export function createInitialProgress(today: string = getTodayDateString()): Use
         dailyLogin: true,
       },
     },
+    equippedTitle: 'Novice Coder',
+    equippedAvatar: '🛡️',
+    speedRunBestScore: 0,
     soundEnabled: true,
     theme: 'dark',
   };

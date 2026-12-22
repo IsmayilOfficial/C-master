@@ -1,6 +1,6 @@
 import type { FlashcardReviewState } from '../utils/flashcards';
 
-export type AppView = 'dashboard' | 'lesson' | 'terminal' | 'playground' | 'achievements' | 'flashcards';
+export type AppView = 'dashboard' | 'lesson' | 'terminal' | 'playground' | 'achievements' | 'flashcards' | 'speedrun';
 
 export type SkillLevel = 'Beginner' | 'Junior' | 'Middle';
 
@@ -74,6 +74,9 @@ export interface UserProgress {
   lessonCodeDrafts: Record<number, string>;
   flashcardReviews: Record<string, FlashcardReviewState>;
   dailyActivity: Record<string, DailyActivityEntry>;
+  equippedTitle: string;
+  equippedAvatar: string;
+  speedRunBestScore: number;
   soundEnabled: boolean;
   theme: 'dark' | 'light';
 }
